@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+build/
+dist/
+captures/
+logs/
+*.log
+*.apk
+.DS_Store
+.env*

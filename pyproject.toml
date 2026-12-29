@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ledctl"
+version = "0.1.0"
+description = "Control an L7161 Bluetooth LE LED strip from the command line, without the vendor app."
+readme = "README.md"
+requires-python = ">=3.9"
+license = {text = "MIT"}
+dependencies = ["bleak>=0.21"]
+
+[project.optional-dependencies]
+verify = ["Pillow>=9"]
+test = ["pytest>=8"]
+
+[project.scripts]
+ledctl = "ledctl.__main__:main"
+
+[tool.setuptools]
+packages = ["ledctl"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
