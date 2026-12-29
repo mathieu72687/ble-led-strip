@@ -1,110 +1,85 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/hero-dark.svg">
-  <img src="docs/img/hero-light.svg" width="100%" alt="ledctl. The command 'ledctl color ff0000' becomes the bytes 55 07 01 ff 00 00. They cross the air over Bluetooth and the LED strip turns red. Then 00ff88, then 0000ff.">
-</picture>
+# ledctl
 
-# ledctl: a Bluetooth LED strip without its phone app
-
-A 10 m RGB strip (controller `L7161`) could only be controlled from its vendor's phone app.
-`ledctl` replaces that app with a small Python command-line tool that speaks the strip's own
-Bluetooth LE protocol, worked out from a capture of the real traffic.
-
-<sub>In the picture, the line is the frame itself: its 48 bits, lowest bit of each byte first, without
-the Bluetooth packaging around them. The strip takes the colour the frame asks for.</sub>
-
-## Proof
+A command-line tool that controls a 10 m RGB LED strip over Bluetooth, from a computer. It replaces the phone app the strip is
+sold with.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/proof-dark.svg">
-  <img src="docs/img/proof-light.svg" width="100%" alt="9 checks out of 9 on the real strip, June 2026: red, green, blue, warm white, cool white, brightness, power, effects, speed.">
+  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/img/device-dark-still.webp">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/img/device-light-still.webp">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/device-dark.webp">
+  <img src="docs/img/device-light.webp" width="100%" alt="3D animation of a desk. An LED strip runs around the wall above it, wired to a small Bluetooth controller box. A laptop types four ledctl commands, and the bytes of each one fly to the box: color ff0000 makes the strip red, brightness 40 dims it, effect rainbowjump makes it jump from colour to colour, brightness 100 makes it bright again.">
 </picture>
 
-- **On the real strip:** [`tools/verify_all.py`](tools/verify_all.py) sends each kind of command, takes
-  webcam pictures and compares the average colour or brightness with what was asked. Last full run,
-  June 2026: 9 checks out of 9.
-- **Without the strip:** [`tests/`](tests) compares the frames, byte for byte, with the captured ones,
-  and runs the log decoder on a log built by the test.
-
-**Stack:** Python · [`bleak`](https://github.com/hbldh/bleak) for Bluetooth LE · `pytest` on GitHub
-Actions · Pillow and `imagesnap` for the webcam check
-
-<details>
-<summary>What each of the nine checks asks</summary>
-
-| Check | Passes when |
-|---|---|
-| red, green, blue | the asked channel is the strongest one in the picture |
-| warm white, cool white | the picture is lit (the shade is not judged) |
-| brightness | the picture gets darker from 100 to 60 to 25 %, and 5 % is no brighter than 25 % (1 level of tolerance) |
-| power | "off" is darker than "on" |
-| effects | at least 7 of the 10 effects visibly change between pictures |
-| speed | a jump effect changes at least as much at full speed as at the slowest |
-
-</details>
-
-## How it was cracked
+<sub>A drawing, not to scale. The bytes are the real ones; the terminal text is shortened and the order of the rainbow colours is
+a guess.</sub>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/story-dark.svg">
-  <img src="docs/img/story-light.svg" width="100%" alt="Five steps. Capture: the phone logs every write. Decode: one frame for each known action. Wrong device: right bytes, but a louder gadget refused them all. Right device: look for the name L7161, then the characteristic 6e400002, then write. Check: send, take a picture, compare.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/stack-dark.svg">
+  <img src="docs/img/stack-light.svg" width="100%" alt="Main tools: Bluetooth LE, Python, Android, macOS">
 </picture>
 
-1. **Capture.** Android can log its Bluetooth traffic. The vendor app was driven through a fixed
-   list of actions (red, green, power off...) while the phone recorded.
-2. **Decode.** [`tools/snoop_decode.py`](tools/snoop_decode.py) reads that log (btsnoop), rebuilds the
-   L2CAP packets and lists every ATT write, so each action lines up with its bytes.
-3. **Replay, to the wrong device.** The same bytes are written from a computer with `bleak`. The first
-   attempt wrote correct bytes to the wrong device: another gadget nearby had a stronger signal, and
-   it refused every write.
-4. **Replay, to the right one.** The strip announces only its name, not its service, so `ledctl` now
-   looks for the name and then checks that the expected characteristic exists before writing.
-5. **Check with a camera.** The webcam has the last word, with the nine checks above.
+The strip is driven by a small controller box that shows up in a Bluetooth scan as `L7161`. The vendor's app was the only way to
+control it, so I recorded what the app sends to the box, worked out the messages, and wrote `ledctl` to send the same ones.
 
-## Anatomy of a frame
+## What the app says to the strip
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/frame-dark.svg">
-  <img src="docs/img/frame-light.svg" width="100%" alt="Four frames split into start, category, command and data. Colour: 55, 07, 01, ff 00 00. Power on: 55, 01, 02, 01. Brightness 40 %: 55, 03, 01, 66 06. Effect rainbowjump: 55, 04, 01, 05.">
-</picture>
+Android can keep a log of its Bluetooth traffic. With the log on, the app went through a fixed list of actions: red, green, power
+off and so on. [`tools/snoop_decode.py`](tools/snoop_decode.py) then pulls every write out of that log, so each action can be
+matched with its bytes. They turned out to be short:
 
-The frames are short: `55 <category> <command> <data>`. The full table is in
-[`docs/PROTOCOL.md`](docs/PROTOCOL.md).
+```text
+ledctl on                    55 01 02 01
+ledctl color ff0000          55 07 01 ff 00 00     red, green, blue
+ledctl brightness 40         55 03 01 66 06        0x0666 is 40 % of 4095, low byte first
+ledctl effect rainbowjump    55 04 01 05           effect number 5 of 0 to 9
+```
+
+Every message starts with `55`, then a category, a command and the data. There is no checksum, no pairing and no password. The
+other messages are in [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
+
+My first try from the computer failed even though the bytes were right. I was writing to another gadget nearby, which had a stronger
+signal and refused everything. The strip only announces its name, so `ledctl` now looks for that name, connects, and checks that
+the box has the expected Bluetooth characteristic before it writes.
 
 ## Try it
 
-No strip needed: `--dry-run` prints the bytes and sends nothing.
+You can see the bytes without owning a strip. `--dry-run` prints them and sends nothing:
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/terminal-dark.svg">
-  <img src="docs/img/terminal-light.svg" width="100%" alt="Terminal. ledctl color ff0000 --dry-run prints 550701ff0000. brightness 40 prints 5503016606. effect rainbowjump prints 55040105. effect disco is refused: unknown effect. off prints 55010200.">
-</picture>
-
-```bash
-pip install -e ".[verify]"
-ledctl on
-ledctl color ff0000
-ledctl brightness 40
-ledctl effect rainbowjump
-ledctl color ff0000 --dry-run     # prints 550701ff0000, sends nothing
+```sh
+pip install -e ".[verify,test]"
+ledctl color ff0000 --dry-run     # 550701ff0000
+ledctl list-effects
+pytest
 ```
 
-Tests: `pip install -e ".[test]" && pytest`
+With the strip plugged in, close the phone app first, because the box accepts one connection at a time. Then:
 
-## Code
+```sh
+ledctl on
+ledctl color 00ff88
+ledctl white warm
+ledctl effect candle
+ledctl off
+```
 
-| Path | Role |
-|---|---|
-| `ledctl/protocol.py` | builds the frames; no Bluetooth, so it is easy to test |
-| `ledctl/ble.py` | finds the strip, connects, spaces the writes by 150 ms, reconnects once if the link drops |
-| `ledctl/verify.py` | webcam check behind `--verify` (macOS, needs `imagesnap`) |
-| `tools/` | log decoder, full check on the real strip, white calibration |
-| `tests/` | frames against the captured bytes, and the decoder on a log built by the test |
+## Checking the colours with a webcam
+
+A write that goes through doesn't prove that the light changed. [`tools/verify_all.py`](tools/verify_all.py) sends the commands to
+the real strip, takes webcam pictures and compares their average colour or brightness with what was asked. It makes nine checks:
+red, green, blue, warm white, cool white, brightness, power, effects and speed. In the last full run, in June 2026, all nine passed.
+
+The checks are fairly loose. For red, the red channel has to be the strongest one in the picture. For the two whites, the strip only
+has to be lit. For the effects, at least 7 of the 10 must visibly change between pictures.
+
+The tests in [`tests/`](tests) need no hardware. They compare the messages with the captured ones, and run the decoder on a small
+log made for the test.
 
 ## Limits
 
-- One Bluetooth connection at a time: close the phone app first.
-- The strip has no white LEDs. White is a mix, calibrated with a webcam for this strip only.
-- The camera check sees the main colour, not the exact shade.
-- Tested with one strip, from macOS.
+- I have only tried it with one strip, from macOS. The webcam checks need macOS and `imagesnap`, and
+  the full run also uses `adb` to close the app on the phone.
+- The strip has no white LEDs, so white is a mix of the three colours. Plain `ffffff` looks pink on mine. The presets were balanced
+  with a webcam for this strip, and yours may need [`tools/calibrate_white.py`](tools/calibrate_white.py).
+- The capture itself isn't published, only what I read from it.
 
-Personal project, on my own hardware. MIT licence.
+MIT licence.
