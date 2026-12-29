@@ -6,7 +6,9 @@ sold with.
 <picture>
   <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/img/device-dark-still.webp">
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/img/device-light-still.webp">
+  <source type="image/avif" media="(prefers-color-scheme: dark)" srcset="docs/img/device-dark.avif">
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/device-dark.webp">
+  <source type="image/avif" srcset="docs/img/device-light.avif">
   <img src="docs/img/device-light.webp" width="100%" alt="3D animation of a desk. An LED strip runs around the wall above it, wired to a small Bluetooth controller box. A laptop types four ledctl commands, and the bytes of each one fly to the box: color ff0000 makes the strip red, brightness 40 dims it, effect rainbowjump makes it jump from colour to colour, brightness 100 makes it bright again.">
 </picture>
 
